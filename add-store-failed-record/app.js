@@ -14,6 +14,9 @@ const IPS = [
  {id:'k',name:'一同',uid:'800000000000000011',color:'#f0f1f9',ink:'#8188ac'}
 ];
 const RAW=[];
+const TARGET_REASON='仅指定作者';
+function isTargetFailure(r){return r.status==='失败'&&typeof r.reason==='string'&&r.reason.includes(TARGET_REASON)}
+function isIncludedGroup(g){return g.raw.every(r=>r.status==='失败')&&isTargetFailure(g.latest)}
 // 导出记录按统计日期及组合独立保存，不依附最后一条失败记录。
 const EXPORTS=new Map();
 const EXPORT_STORAGE='商品添加失败记录优化-模拟导出记录-V1.2';
@@ -56,6 +59,15 @@ IPS.forEach((ip,i)=>{
   if(j%4===0)add(ip.id,uid,pid,time.replace(':20',':35'),false,RAW[RAW.length-1].name,products[j%6]);
  }
 });
+// 不同失败原因及先后顺序，用于验证只保留最新指定作者失败。
+add('a','4478776135999010','3695900000000000010','2026-12-03 12:01:00',false,'橱窗已满账号','简约针织开衫','橱窗商品数量已达上限，请清理后重试');
+add('a','4478776135999011','3695900000000000011','2026-12-03 12:02:00',false,'资质不符账号','简约针织开衫','商家已开启需要佣金发票，仅限有开具发票能力的作者');
+add('a','4478776135999012','3695900000000000012','2026-12-03 09:00:00',false,'先指定后满');
+add('a','4478776135999012','3695900000000000012','2026-12-03 12:03:00',false,'先指定后满','简约针织开衫','橱窗商品数量已达上限，请清理后重试');
+add('a','4478776135999013','3695900000000000013','2026-12-03 09:00:00',false,'先满后指定','简约针织开衫','橱窗商品数量已达上限，请清理后重试');
+add('a','4478776135999013','3695900000000000013','2026-12-03 12:04:00',false,'先满后指定');
+add('a','4478776135999014','3695900000000000014','2026-12-03 12:05:00',false,'仅指定同义返回','简约针织开衫','该商品仅指定作者可推广');
+add('a','4478776135999015','3695900000000000015','2026-12-03 12:06:00',false,'未知失败账号','简约针织开衫','');
 try{const saved=JSON.parse(localStorage.getItem(EXPORT_STORAGE)||'[]');if(Array.isArray(saved))for(const entry of saved){if(Array.isArray(entry)&&entry.length===2&&typeof entry[0]==='string'&&/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(entry[1]))EXPORTS.set(entry[0],entry[1])}}catch{/* 存储不可用时，当前会话仍可演示导出。 */}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -72,7 +84,7 @@ function selectRaw(q=applied){
   return r.time>=q.day+' 00:00:00'&&r.time<=q.day+' 23:59:59'&&(!ipq||ip.name.toLocaleLowerCase().includes(ipq)||ip.uid.includes(ipq))&&(!matchedUids||matchedUids.has(r.uid));
  });
 }
-function dedup(records){
+function groupOperations(records){
  const m=new Map();
  for(const r of records){
   const key=JSON.stringify([r.ip,r.uid,r.pid]);
@@ -80,14 +92,15 @@ function dedup(records){
   const g=m.get(key);g.raw.push(r);
   if(r.time>g.latest.time||(r.time===g.latest.time&&r.key>g.latest.key))g.latest=r;
  }
- return [...m.values()].filter(g=>g.raw.every(r=>r.status==='失败')).sort((a,b)=>b.latest.time.localeCompare(a.latest.time)||b.latest.key-a.latest.key);
+ return [...m.values()].sort((a,b)=>b.latest.time.localeCompare(a.latest.time)||b.latest.key-a.latest.key);
 }
 function groups(){
  const rows=selectRaw();
  return IPS.map(ip=>{
-  const operations=rows.filter(r=>r.ip===ip.id),list=dedup(operations),raw=list.flatMap(g=>g.raw);
-  const combinations=new Set(operations.map(r=>JSON.stringify([r.uid,r.pid]))).size;
-  return {...ip,operations,raw,list,combinations,excluded:combinations-list.length,accounts:new Set(list.map(g=>g.latest.uid)).size,last:list[0]?.latest.time};
+  const operations=rows.filter(r=>r.ip===ip.id),dayGroups=groupOperations(operations),list=dayGroups.filter(isIncludedGroup),raw=list.flatMap(g=>g.raw);
+  const combinations=dayGroups.length,excluded=dayGroups.filter(g=>g.raw.some(r=>r.status==='成功')).length;
+  const otherExcluded=dayGroups.filter(g=>g.raw.every(r=>r.status==='失败')&&!isTargetFailure(g.latest)).length;
+  return {...ip,operations,raw,list,combinations,excluded,otherExcluded,accounts:new Set(list.map(g=>g.latest.uid)).size,last:list[0]?.latest.time};
  }).filter(x=>x.list.length).sort((a,b)=>b.list.length-a.list.length||a.name.localeCompare(b.name,'zh-CN'));
 }
 function pager(el,page,total,onPage){
@@ -125,7 +138,7 @@ function renderDrawer(){
  $('#drawer-subtitle').textContent=`统计日期 ${applied.day}`;
  const list=g.list.slice((detailPage-1)*PAGE,detailPage*PAGE);
  $('#details').innerHTML=list.map(x=>{const r=x.latest;return `<tr><td>${esc(r.name)}</td><td class="id">${r.uid}</td><td><div class="product"><span class="product-icon">♧</span><div><div class="name">${esc(r.product)}</div><div class="id">${r.pid}</div></div></div></td><td>${esc(r.shop)}</td><td>${esc(r.reason)}</td><td>${statusParts(x)}</td><td>${r.time}</td></tr>`}).join('')||'<tr><td colspan="7" class="empty">暂无记录</td></tr>';
- $('#detail-total').textContent=`共 ${g.list.length} 条（单日全失败组合去重）`;
+ $('#detail-total').textContent=`共 ${g.list.length} 条（单日指定作者失败组合去重）`;
  $('#export-ip').disabled=!g.list.length;
  pager($('#detail-pager'),detailPage,g.list.length,p=>{detailPage=p;renderDrawer();$('.drawer-body').scrollTop=0});
 }
@@ -164,7 +177,7 @@ function workbook(g){
  for(let i=1;i<data.length;i++)for(const col of ['B','D']){ws[col+(i+1)].t='s';ws[col+(i+1)].z='@'}
  const audit=XLSX.utils.aoa_to_sheet([
   ['核验项','值'],['绑定IP',g.name],['统计开始',applied.day+' 00:00:00'],['统计结束',applied.day+' 23:59:59'],
-  ['筛选IP',applied.ip||'全部'],['筛选KOC',applied.koc||'全部'],['所选日期操作记录数',g.operations.length],['所选日期达人商品组合数',g.combinations],['所选日期成功排除组合数',g.excluded],['有效失败原记录数',g.raw.length],['去重后记录数',g.list.length],['重复合并数',g.raw.length-g.list.length],['失败达人账号数',g.accounts],['去重规则','本IP内同UID＋商品ID所选日期任一次成功即排除，仅保留全部失败组合的最新明细'],['数据来源','本地模拟数据']
+  ['筛选IP',applied.ip||'全部'],['筛选KOC',applied.koc||'全部'],['所选日期操作记录数',g.operations.length],['所选日期达人商品组合数',g.combinations],['所选日期成功排除组合数',g.excluded],['其他原因排除组合数',g.otherExcluded],['有效失败原记录数',g.raw.length],['去重后记录数',g.list.length],['重复合并数',g.raw.length-g.list.length],['失败达人账号数',g.accounts],['去重规则','本IP内同UID＋商品ID所选日期任一次成功即排除，仅保留全部失败且最新原因为仅指定作者的组合明细'],['数据来源','本地模拟数据']
  ]);audit['!cols']=[{wch:25},{wch:70}];
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'失败明细');XLSX.utils.book_append_sheet(wb,audit,'核验汇总');
  return new Uint8Array(XLSX.write(wb,{bookType:'xlsx',type:'array'}));
