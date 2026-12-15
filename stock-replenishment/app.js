@@ -84,25 +84,41 @@ function renderAdmin(){
  renderIpSidebar();
 }
 function renderAll(){renderMobile();renderAdmin();if(drawerProduct)renderRequestDrawer();}
-function openModal(title,body,footer){clearTimeout(toastTimer);$('#toast').hidden=true;returnFocus=document.activeElement;$('#modal-title').textContent=title;$('#modal-body').innerHTML=body;$('#modal-footer').innerHTML=footer;$('#modal').hidden=false;document.body.style.overflow='hidden';$('.modal').focus();}
+function openModal(title,body,footer){$('#modal').classList.remove('sku-mode');$('.modal').classList.remove('sku-sheet');clearTimeout(toastTimer);$('#toast').hidden=true;returnFocus=document.activeElement;$('#modal-title').textContent=title;$('#modal-body').innerHTML=body;$('#modal-footer').innerHTML=footer;$('#modal').hidden=false;document.body.style.overflow='hidden';$('.modal').focus();}
 function closeModal(){$('#modal').hidden=true;document.body.style.overflow='';if(returnFocus?.isConnected)returnFocus.focus();}
 const cancel='<button class="button" data-close>取消</button>';
 function productSummary(p){return `<div class="modal-product"><img src="${image(p)}" alt="${p.image}示意图"><div><h3>${esc(p.title)}</h3><p>商品ID：${p.id}<br>IP：${esc(ipById(p.ip).name)} · 库存：${state.stocks[p.id]??p.stock}</p></div></div>`;}
 function renderRequestDrawer(){const p=pById(drawerProduct);if(!p)return;const list=(filtered().find(row=>row.id===p.id)?.requests||[]).slice().sort((a,b)=>b.at-a.at);$('#drawer-product').innerHTML=productSummary(p)+`<p class="scope-note">本次筛选范围 · ${filters.kind?typeName(filters.kind):'全部类型'} · 待处理申请</p>`;$('#drawer-total').textContent=`申请总数 ${list.length} 条（与列表同范围）`;$('#drawer-rows').innerHTML=list.map(r=>`<tr><td><div class="koc-cell"><span class="avatar koc-avatar">${esc(accounts[r.account].name.slice(0,1))}</span><div><strong>${esc(accounts[r.account].name)}</strong><small>达人UID：${accounts[r.account].uid}</small></div></div></td><td class="drawer-time">${timeText(r.at)}</td></tr>`).join('');$('#drawer-empty').hidden=list.length>0;}
 function openRequestDrawer(id){drawerReturnFocus=document.activeElement;drawerProduct=id;renderRequestDrawer();$('#request-drawer').hidden=false;document.body.style.overflow='hidden';$('#close-drawer').focus();}
 function closeRequestDrawer(){drawerProduct=null;$('#request-drawer').hidden=true;document.body.style.overflow='';if(drawerReturnFocus?.isConnected)drawerReturnFocus.focus();}
+function submitStockRequest(p,submittedBy,type,spec){
+ state=load();
+ if(pendingFor(p.id).some(r=>r.account===submittedBy)){if(!$('#modal').hidden)closeModal();renderAll();toast('该商品已申请，请等待达人群内通知');return;}
+ state.requests.push({id:'req-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),productId:p.id,ip:p.ip,account:submittedBy,type,spec,at:clockNow(),status:'pending'});
+ try{save();if(!$('#modal').hidden)closeModal();toast('已提交反馈，运营将统一处理后群内同步');}catch{state=load();const button=$('#submit-request');if(button)button.disabled=false;toast('本地保存失败，请重试');}
+}
+function openStockSpecs(p,submittedBy){
+ // 直接从本商品已有的模拟SKU组合生成选项，不制造其他商品的规格。
+ const variants=p.specs.map(spec=>{const parts=spec.split(' / ');return {spec,color:parts[0],size:parts.slice(1).join(' / ')};});
+ const colors=[...new Set(variants.map(v=>v.color))],sizes=[...new Set(variants.map(v=>v.size))];
+ let color=variants[0]?.color||'',size=variants[0]?.size||'';
+ openModal('补充库存',`<div class="sku-product"><img src="${image(p)}" alt="${p.image}示意图"><div><h3>${esc(p.title)}</h3><p><b>¥${p.price}</b><span>库存：${state.stocks[p.id]??p.stock}</span></p></div></div><section class="sku-options"><h3>颜色分类</h3><div id="sku-colors" class="sku-chips"></div></section><section class="sku-options"><h3>尺码大小</h3><div id="sku-sizes" class="sku-chips"></div></section>`, '<button class="button primary" id="submit-request">确定</button>');
+ $('#modal').classList.add('sku-mode');$('.modal').classList.add('sku-sheet');
+ function renderChoices(){
+  $('#sku-colors').innerHTML=colors.map((value,i)=>`<button type="button" data-color="${i}" class="${value===color?'selected':''}" aria-pressed="${value===color}">${esc(value)}</button>`).join('');
+  $('#sku-sizes').innerHTML=sizes.map((value,i)=>`<button type="button" data-size="${i}" class="${value===size?'selected':''}" aria-pressed="${value===size}" ${variants.some(v=>v.color===color&&v.size===value)?'':'disabled'}>${esc(value)}</button>`).join('');
+  $('#submit-request').disabled=!variants.some(v=>v.color===color&&v.size===size);
+ }
+ $('#sku-colors').onclick=e=>{const button=e.target.closest('[data-color]');if(!button)return;color=colors[Number(button.dataset.color)];if(!variants.some(v=>v.color===color&&v.size===size))size=variants.find(v=>v.color===color)?.size||'';renderChoices();};
+ $('#sku-sizes').onclick=e=>{const button=e.target.closest('[data-size]');if(!button||button.disabled)return;size=sizes[Number(button.dataset.size)];renderChoices();};
+ $('#submit-request').onclick=()=>{const variant=variants.find(v=>v.color===color&&v.size===size);if(!variant)return;$('#submit-request').disabled=true;submitStockRequest(p,submittedBy,'specific',variant.spec);};
+ renderChoices();
+}
 function request(id){
- state=load();const p=pById(id);if(pendingFor(id).some(r=>r.account===account)){toast('该商品已申请，请等待达人群内通知');return;}const submittedBy=account;
- openModal('申请补库存',productSummary(p)+`<p class="helper">提交账号：${esc(accounts[account].name)}。运营统一处理后将在达人群内同步。</p><fieldset class="request-types"><legend>需要补充哪些规格 <em>改造</em></legend><label><input type="radio" name="request-type" value="all" checked><span><b>全码／全部规格</b><small>希望商品整体补充库存</small></span></label><label><input type="radio" name="request-type" value="specific"><span><b>具体规格</b><small>反馈某个颜色、尺码缺货</small></span></label></fieldset><div id="specific-field" hidden><label class="form-label" for="request-spec">缺货规格 <span class="required">必选</span></label><select id="request-spec"><option value="">请选择缺货规格</option>${p.specs.map(s=>`<option>${esc(s)}</option>`).join('')}</select><p id="request-error" class="error" role="alert" hidden>请选择需要补充的具体规格</p></div>`,cancel+'<button class="button primary" id="submit-request">确认提交</button>');
- $$('[name="request-type"]').forEach(el=>el.onchange=()=>{$('#specific-field').hidden=$('[name="request-type"]:checked').value!=='specific';$('#request-error').hidden=true;});
- $('#request-spec').onchange=()=>{$('#request-error').hidden=true;};
- $('#submit-request').onclick=()=>{
-  const type=$('[name="request-type"]:checked').value,spec=type==='all'?'全部规格':$('#request-spec').value;
-  if(!spec){$('#request-error').hidden=false;$('#request-spec').focus();return;}
-  state=load();if(pendingFor(id).some(r=>r.account===submittedBy)){closeModal();renderAll();toast('该商品已申请，请等待达人群内通知');return;}
-  $('#submit-request').disabled=true;state.requests.push({id:'req-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),productId:id,ip:p.ip,account:submittedBy,type,spec,at:clockNow(),status:'pending'});
-  try{save();closeModal();toast('已提交反馈，运营将统一处理后群内同步');}catch{state=load();$('#submit-request').disabled=false;toast('本地保存失败，请重试');}
- };
+ state=load();const p=pById(id);
+ if(pendingFor(id).some(r=>r.account===account)){toast('该商品已申请，请等待达人群内通知');return;}
+ if(Number(state.stocks[id]??p.stock)===0){submitStockRequest(p,account,'all','全部规格');return;}
+ openStockSpecs(p,account);
 }
 function query(){const minRaw=$('#order-min').value.trim(),maxRaw=$('#order-max').value.trim(),min=minRaw===''?null:Number(minRaw),max=maxRaw===''?null:Number(maxRaw);let error='';if([min,max].some(n=>n!==null&&(!Number.isSafeInteger(n)||n<0)))error='3日订单数请输入大于或等于0的整数';else if(min!==null&&max!==null&&min>max)error='最小订单数不能大于最大订单数';else if($('#date-start').value&&$('#date-end').value&&$('#date-start').value>$('#date-end').value)error='申请开始日期不能晚于结束日期';$('#filter-error').hidden=!error;$('#filter-error').textContent=error;if(error)return false;filters={min,max,start:$('#date-start').value,end:$('#date-end').value,type:$('#query-type').value,q:$('#product-query').value.trim(),shop:$('#shop-query').value.trim(),ip:activeIp,kind:$('#request-kind').value};selected.clear();page=1;renderAdmin();return true;}
 function handleRequests(rows){
