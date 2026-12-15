@@ -22,7 +22,7 @@ const typeName=t=>t==='all'?'全码':'具体规格';
 // 每日订单均为模拟值，最后三天合计与展示的3日订单数保持一致。
 products.forEach((p,i)=>{const a=Math.floor(p.orders*.3),b=Math.floor(p.orders*.4);p.trend=[i%4+1,i%3+2,i%5+1,i%4+3,a,b,p.orders-a-b];});
 const days=['12/06','12/07','12/08','12/09','12/10','12/11','12/12'];
-let activeIp='',mobileIp='ip1',account='a1',mobileOrder='latest',page=1,sort={key:'time',direction:-1},filters={},hiddenColumns=new Set(),selected=new Set(),returnFocus=null,toastTimer,drawerProduct=null,drawerReturnFocus=null;
+let webPage=1,activeIp='',mobileIp='ip1',account='a1',mobileOrder='latest',page=1,sort={key:'time',direction:-1},filters={},hiddenColumns=new Set(),selected=new Set(),returnFocus=null,toastTimer,drawerProduct=null,drawerReturnFocus=null;
 function seed(){
  const data=[['3691234567890123458','a2','all',17,35],['3691234567890123458','a1','specific',17,45],['3691234567890123458','a3','specific',17,55],['3691234567890123459','a1','all',16,25],['3691234567890123460','a2','specific',14,10],['3691234567890123461','a3','all',12,50],['3691234567890123462','a1','all',15,35],['3691234567890123456','a2','all',13,0],['3691234567890123463','a1','specific',13,10]];
  return {version:2,requests:data.map(([id,a,type,h,m],i)=>({id:`seed-${i}`,productId:id,ip:pById(id).ip,account:a,type,spec:type==='all'?'全部规格':pById(id).specs[i%pById(id).specs.length],at:Date.parse(`2026-12-12T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:00+08:00`),status:'pending'})),stocks:Object.fromEntries(products.map(p=>[p.id,p.stock])),refreshCount:0};
@@ -56,9 +56,17 @@ function filtered(){
  return rows.sort((a,b)=>((sort.key==='time'?a.at:a[sort.key])-(sort.key==='time'?b.at:b[sort.key]))*sort.direction||a.id.localeCompare(b.id));
 }
 function selectedRows(){return filtered().map(p=>makeRow(p,p.requests.filter(r=>selected.has(r.id)))).filter(p=>p.requestCount>0);}
-function setView(view,updateUrl=true){if(!['both','mobile','admin'].includes(view))view='both';$('.demo-layout').dataset.view=view;$$('nav [data-view]').forEach(e=>{e.classList.toggle('selected',e.dataset.view===view);e.setAttribute('aria-pressed',e.dataset.view===view);});if(updateUrl){const url=new URL(location);url.searchParams.set('view',view);history.replaceState(null,'',url);}}
+function setView(view,updateUrl=true){if(!['both','mobile','web','admin'].includes(view))view='both';$('.demo-layout').dataset.view=view;$$('nav [data-view]').forEach(e=>{e.classList.toggle('selected',e.dataset.view===view);e.setAttribute('aria-pressed',e.dataset.view===view);});if(updateUrl){const url=new URL(location);url.searchParams.set('view',view);history.replaceState(null,'',url);}}
 function renderMobile(){const ip=ipById(mobileIp);$('#mobile-avatar').textContent=ip.abbr;$('#mobile-avatar').style.background=ip.color;const q=$('#mobile-search').value.trim().toLowerCase();let list=products.filter(p=>p.ip===mobileIp&&(!q||p.title.toLowerCase().includes(q)||p.id.includes(q)));if(mobileOrder==='sales')list.sort((a,b)=>b.orders-a.orders);else if(mobileOrder==='shelf'||mobileOrder==='single')list.reverse();$('#mobile-products').innerHTML=list.length?list.map(p=>{const applied=pendingFor(p.id).some(r=>r.account===account);return `<article class="product-card" data-product="${p.id}"><div class="product-top"><div class="product-cover"><img src="${image(p)}" alt="${p.image}示意图"><span class="shelf-time">2026/12/09 13:45 上架</span></div><div class="product-main"><h3 class="product-name"><span class="tag">阶梯</span><span class="same">#包含2个同款商品</span>${esc(p.title)}</h3><div class="price-row"><span class="price">¥${p.price}</span><span class="commission">佣金${p.commission}%</span></div><div class="inventory-row"><span>库存：${state.stocks[p.id]??p.stock}</span><button class="spec-button" data-spec="${p.id}">规格</button></div><div class="sales-row"><span>总销量：${p.sales}</span><span>昨日销量：${p.yesterday}</span><svg class="sales-trend" viewBox="0 0 100 30" role="img" aria-label="销量趋势区域，静态示意"><title>原商品卡片销量趋势区域，非实时数据</title><path d="M1 28 L99 28" fill="none" stroke="currentColor" stroke-width="1"/></svg></div></div></div><div class="product-actions"><button class="request-button ${applied?'applied':''}" data-request="${p.id}">${applied?'已申请':'补库存'}${applied?'':'<span class="mark">新增</span>'}</button><button data-baseline="下载素材">下载素材</button><button data-copy="${p.id}">复制链接</button><button class="showcase-button" data-baseline="加橱窗">加橱窗</button></div></article>`;}).join(''):'<p class="helper" style="text-align:center;padding:35px 0">暂无匹配商品</p>';}
 
+function renderWeb(){
+ const ip=ipById(mobileIp);$('#web-ip').value=mobileIp;$('#web-account').value=account;$('#web-avatar').textContent=ip.abbr;$('#web-avatar').style.background=ip.color;
+ const q=$('#web-search').value.trim().toLowerCase(),stock=$('#web-stock').value,start=$('#web-date-start').value,end=$('#web-date-end').value,shelf='2026-12-09';
+ const rows=products.filter(p=>p.ip===mobileIp&&(!q||p.title.toLowerCase().includes(q)||p.id.includes(q))&&(!stock||(stock==='yes'?Number(state.stocks[p.id]??p.stock)>0:Number(state.stocks[p.id]??p.stock)===0))&&(!start||shelf>=start)&&(!end||shelf<=end));
+ const size=Number($('#web-page-size').value),pages=Math.max(1,Math.ceil(rows.length/size));webPage=Math.min(Math.max(1,webPage),pages);
+ $('#web-rows').innerHTML=rows.slice((webPage-1)*size,webPage*size).map(p=>{const applied=pendingFor(p.id).some(r=>r.account===account);return `<tr data-web-product="${p.id}"><td><div class="web-product"><img src="${image(p)}" alt="${p.image}示意图"><div><strong><span>#包含2个同款商品 </span>${esc(p.title)}</strong><small>¥ ${p.price} | ${esc(p.shop)}</small></div></div></td><td>${state.stocks[p.id]??p.stock}</td><td><button data-spec="${p.id}">查看</button></td><td>${p.commission}%</td><td>2026-12-13</td><td>${p.sales}</td><td>${p.yesterday}</td><td class="web-operations"><div><button data-baseline="添加橱窗">添加橱窗</button><button data-copy="${p.id}">复制链接</button><button data-baseline="下载素材">下载素材</button><button class="web-request ${applied?'applied':''}" data-request="${p.id}" data-surface="web">${applied?'已申请':'补库存 <em>新增</em>'}</button></div></td></tr>`;}).join('');
+ $('#web-total').textContent=`共 ${rows.length} 条`;$('#web-page').textContent=`${webPage} / ${pages}`;$('#web-prev').disabled=webPage<=1;$('#web-next').disabled=webPage>=pages;$('#web-empty').hidden=rows.length>0;
+}
 function typeTags(p){return `<span class="type-tag ${p.effectiveType}">${typeName(p.effectiveType)}</span>`;}
 function specSummary(p){return p.effectiveType==='all'?'':[...new Set(p.requests.map(r=>r.spec))].join('、');}
 function trendButton(p){const max=Math.max(1,...p.trend),points=p.trend.map((n,i)=>`${5+i*19},${35-n/max*29}`).join(' ');return `<button class="trend-button" data-trend="${p.id}" aria-label="查看${esc(p.title)}的近7日订单趋势"><svg viewBox="0 0 126 40" role="img" aria-label="近7日订单趋势"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="119" cy="${35-p.trend[6]/max*29}" r="3" fill="currentColor"/></svg><span>12/06 — 12/12 ↗</span></button>`;}
@@ -83,8 +91,8 @@ function renderAdmin(){
  $$('[data-column]').forEach(e=>e.hidden=hiddenColumns.has(e.dataset.column));$$('[data-sort]').forEach(e=>e.querySelector('.sort-icon').textContent=e.dataset.sort===sort.key?(sort.direction===-1?'↓':'↑'):'↕');
  renderIpSidebar();
 }
-function renderAll(){renderMobile();renderAdmin();if(drawerProduct)renderRequestDrawer();}
-function openModal(title,body,footer){$('#modal').classList.remove('sku-mode');$('.modal').classList.remove('sku-sheet');clearTimeout(toastTimer);$('#toast').hidden=true;returnFocus=document.activeElement;$('#modal-title').textContent=title;$('#modal-body').innerHTML=body;$('#modal-footer').innerHTML=footer;$('#modal').hidden=false;document.body.style.overflow='hidden';$('.modal').focus();}
+function renderAll(){renderMobile();renderWeb();renderAdmin();if(drawerProduct)renderRequestDrawer();}
+function openModal(title,body,footer){$('#modal').classList.remove('sku-mode','web-sku-mode');$('.modal').classList.remove('sku-sheet','web-sku-sheet');clearTimeout(toastTimer);$('#toast').hidden=true;returnFocus=document.activeElement;$('#modal-title').textContent=title;$('#modal-body').innerHTML=body;$('#modal-footer').innerHTML=footer;$('#modal').hidden=false;document.body.style.overflow='hidden';$('.modal').focus();}
 function closeModal(){$('#modal').hidden=true;document.body.style.overflow='';if(returnFocus?.isConnected)returnFocus.focus();}
 const cancel='<button class="button" data-close>取消</button>';
 function productSummary(p){return `<div class="modal-product"><img src="${image(p)}" alt="${p.image}示意图"><div><h3>${esc(p.title)}</h3><p>商品ID：${p.id}<br>IP：${esc(ipById(p.ip).name)} · 库存：${state.stocks[p.id]??p.stock}</p></div></div>`;}
@@ -97,13 +105,13 @@ function submitStockRequest(p,submittedBy,type,spec){
  state.requests.push({id:'req-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),productId:p.id,ip:p.ip,account:submittedBy,type,spec,at:clockNow(),status:'pending'});
  try{save();if(!$('#modal').hidden)closeModal();toast('已提交反馈，运营将统一处理后群内同步');}catch{state=load();const button=$('#submit-request');if(button)button.disabled=false;toast('本地保存失败，请重试');}
 }
-function openStockSpecs(p,submittedBy){
+function openStockSpecs(p,submittedBy,surface){
  // 直接从本商品已有的模拟SKU组合生成选项，不制造其他商品的规格。
  const variants=p.specs.map(spec=>{const parts=spec.split(' / ');return {spec,color:parts[0],size:parts.slice(1).join(' / ')};});
  const colors=[...new Set(variants.map(v=>v.color))],sizes=[...new Set(variants.map(v=>v.size))];
  let color=variants[0]?.color||'',size=variants[0]?.size||'';
  openModal('补充库存',`<div class="sku-product"><img src="${image(p)}" alt="${p.image}示意图"><div><h3>${esc(p.title)}</h3><p><b>¥${p.price}</b><span>库存：${state.stocks[p.id]??p.stock}</span></p></div></div><section class="sku-options"><h3>颜色分类</h3><div id="sku-colors" class="sku-chips"></div></section><section class="sku-options"><h3>尺码大小</h3><div id="sku-sizes" class="sku-chips"></div></section>`, '<button class="button primary" id="submit-request">确定</button>');
- $('#modal').classList.add('sku-mode');$('.modal').classList.add('sku-sheet');
+ $('#modal').classList.add('sku-mode');$('.modal').classList.add('sku-sheet');if(surface==='web'){$('#modal').classList.add('web-sku-mode');$('.modal').classList.add('web-sku-sheet');}
  function renderChoices(){
   $('#sku-colors').innerHTML=colors.map((value,i)=>`<button type="button" data-color="${i}" class="${value===color?'selected':''}" aria-pressed="${value===color}">${esc(value)}</button>`).join('');
   $('#sku-sizes').innerHTML=sizes.map((value,i)=>`<button type="button" data-size="${i}" class="${value===size?'selected':''}" aria-pressed="${value===size}" ${variants.some(v=>v.color===color&&v.size===value)?'':'disabled'}>${esc(value)}</button>`).join('');
@@ -114,11 +122,11 @@ function openStockSpecs(p,submittedBy){
  $('#submit-request').onclick=()=>{const variant=variants.find(v=>v.color===color&&v.size===size);if(!variant)return;$('#submit-request').disabled=true;submitStockRequest(p,submittedBy,'specific',variant.spec);};
  renderChoices();
 }
-function request(id){
+function request(id,surface){
  state=load();const p=pById(id);
  if(pendingFor(id).some(r=>r.account===account)){toast('该商品已申请，请等待达人群内通知');return;}
  if(Number(state.stocks[id]??p.stock)===0){submitStockRequest(p,account,'all','全部规格');return;}
- openStockSpecs(p,account);
+ openStockSpecs(p,account,surface);
 }
 function query(){const minRaw=$('#order-min').value.trim(),maxRaw=$('#order-max').value.trim(),min=minRaw===''?null:Number(minRaw),max=maxRaw===''?null:Number(maxRaw);let error='';if([min,max].some(n=>n!==null&&(!Number.isSafeInteger(n)||n<0)))error='3日订单数请输入大于或等于0的整数';else if(min!==null&&max!==null&&min>max)error='最小订单数不能大于最大订单数';else if($('#date-start').value&&$('#date-end').value&&$('#date-start').value>$('#date-end').value)error='申请开始日期不能晚于结束日期';$('#filter-error').hidden=!error;$('#filter-error').textContent=error;if(error)return false;filters={min,max,start:$('#date-start').value,end:$('#date-end').value,type:$('#query-type').value,q:$('#product-query').value.trim(),shop:$('#shop-query').value.trim(),ip:activeIp,kind:$('#request-kind').value};selected.clear();page=1;renderAdmin();return true;}
 function handleRequests(rows){
@@ -145,14 +153,17 @@ function exportDialog(){
  $('#confirm-export').onclick=()=>{try{const files=ips.map(ip=>({ip,items:rows.filter(p=>p.ip===ip.id)})).filter(g=>g.items.length).map(g=>({name:`${g.ip.name}_补库存申请.xlsx`,data:workbookBytes(g.items,g.ip)}));download(zipFiles(files),`补库存申请_${timeText(clockNow()).replace(/[: ]/g,'-')}.zip`);closeModal();toast(`已打包 ${ipCount} 份IP表格，申请仍保留为待处理`);}catch{toast('导出失败，请重试');}};
 }
 function openTrend(id){const p=pById(id);openModal('近7日订单趋势',productSummary(p)+`<p class="scope-note">按商品＋IP统计 · 模拟数据 · 最近3天合计 ${p.orders} 单</p><div class="daily-bars">${p.trend.map((n,i)=>`<div><b>${n}</b><i style="height:${8+n/Math.max(1,...p.trend)*90}px"></i><span>${days[i]}</span></div>`).join('')}</div>`,'<button class="button primary" data-close>关闭</button>');}
-$('#mobile-ip').innerHTML=ips.map(ip=>`<option value="${ip.id}">${ip.name}</option>`).join('');
+$('#mobile-ip').innerHTML=ips.map(ip=>`<option value="${ip.id}">${ip.name}</option>`).join('');$('#web-ip').innerHTML=$('#mobile-ip').innerHTML;
 ips.forEach((ip,i)=>Object.assign(ip,{handle:['ouqi_demo','luoge_demo','zhizhi_demo'][i],uid:'700000000000000000'+(i+1),organ:'演示合作机构'}));
 $('#ip-search').oninput=renderIpSidebar;
 $('#toggle-ip-sidebar').onclick=()=>{const collapsed=$('.ip-sidebar').classList.toggle('collapsed');$('#toggle-ip-sidebar').textContent=collapsed?'»':'«';$('#toggle-ip-sidebar').setAttribute('aria-expanded',String(!collapsed));$('#toggle-ip-sidebar').setAttribute('aria-label',collapsed?'展开IP快捷筛选栏':'收起IP快捷筛选栏');};
 $('#rules-content').innerHTML='<div class="rules-grid">'+window.STOCK_RULES.map(section=>`<article><h3>${esc(section.title)}</h3><ul>${section.items.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></article>`).join('')+'</div><p class="helper">演示时间从2026年12月12日18:01开始计时；申请、订单、库存与衣物图片均为模拟数据。</p>';
 $$('nav [data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));setView(new URL(location).searchParams.get('view')||'both',false);
-$('#mobile-ip').onchange=e=>{mobileIp=e.target.value;$('#mobile-search').value='';renderMobile();};$('#mobile-account').onchange=e=>{account=e.target.value;renderMobile();};$('#mobile-search').oninput=renderMobile;
+$('#mobile-ip').onchange=e=>{mobileIp=e.target.value;$('#mobile-search').value='';webPage=1;renderAll();};$('#mobile-account').onchange=e=>{account=e.target.value;renderAll();};$('#mobile-search').oninput=renderMobile;
 $$('[data-order]').forEach(b=>b.onclick=()=>{mobileOrder=b.dataset.order;$$('[data-order]').forEach(e=>e.classList.toggle('active',e===b));renderMobile();});
+$('#web-ip').onchange=e=>{mobileIp=e.target.value;$('#mobile-ip').value=mobileIp;webPage=1;renderAll();};$('#web-account').onchange=e=>{account=e.target.value;$('#mobile-account').value=account;renderAll();};
+$('#web-filter-form').onsubmit=e=>{e.preventDefault();webPage=1;renderWeb();};$('#web-search').oninput=()=>{webPage=1;renderWeb();};['#web-stock','#web-date-start','#web-date-end','#web-session'].forEach(id=>$(id).onchange=()=>{webPage=1;renderWeb();});
+$('#web-reset').onclick=()=>{$('#web-filter-form').reset();webPage=1;renderWeb();};$('#web-prev').onclick=()=>{webPage--;renderWeb();};$('#web-next').onclick=()=>{webPage++;renderWeb();};$('#web-page-size').onchange=()=>{webPage=1;renderWeb();};
 $('#filter-form').noValidate=true;$('#filter-form').onsubmit=e=>{e.preventDefault();query();};
 $('#query-type').onchange=()=>$('#product-query').placeholder=$('#query-type').value==='id'?'请输入商品ID':'请输入商品名称';
 $('#reset-filters').onclick=()=>{$('#filter-form').reset();$('#product-query').placeholder='请输入商品ID';filters={};activeIp='';$('#ip-search').value='';selected.clear();page=1;$('#filter-error').hidden=true;renderAdmin();};
@@ -163,14 +174,14 @@ $('#clear-selection').onclick=()=>{selected.clear();renderAdmin();};$('#batch-ha
 $('#refresh-stock').onclick=()=>{state=load();const rows=filtered();if(!rows.length){toast('当前范围内没有可刷新的申请');return;}state.refreshCount++;rows.forEach((p,i)=>{state.stocks[p.id]=state.refreshCount%2===1?Math.max(25,p.stock+10+i):pById(p.id).stock;});save();toast(`已刷新 ${rows.length} 个商品的模拟库存，申请继续保留`);};
 $('#export').onclick=exportDialog;
 $('#custom-columns').onclick=()=>{const columns=[['product','商品信息'],['ip','IP信息'],['kind','申请类型'],['trend','近7日订单趋势'],['orders','3日订单数'],['stock','库存'],['applications','申请总数']];openModal('自定义列',columns.map(([key,label])=>`<label class="check-row"><input type="checkbox" value="${key}" ${hiddenColumns.has(key)?'':'checked'}>${label}</label>`).join('')+'<p class="helper">仅调整列表显示，导出字段保持完整。</p>',cancel+'<button id="save-columns" class="button primary">确定</button>');$('#save-columns').onclick=()=>{const boxes=$$('#modal-body input');if(boxes.every(c=>!c.checked)){toast('请至少保留一列');return;}hiddenColumns=new Set(boxes.filter(c=>!c.checked).map(c=>c.value));renderAdmin();closeModal();};};
-function resetDemo(empty){openModal(empty?'清空模拟申请':'恢复初始示例',`<p class="handle-explain">${empty?'清空本需求的全部模拟申请，从空列表验证提交。':'恢复7个商品、9条申请，包含全码、具体规格、混合申请与0订单场景。'}仅影响当前浏览器本需求的数据。</p>`,cancel+'<button class="button primary" id="confirm-reset">确定</button>');$('#confirm-reset').onclick=()=>{state=seed();if(empty)state.requests=[];filters={};activeIp='';$('#ip-search').value='';selected.clear();$('#filter-form').reset();$('#filter-error').hidden=true;$('#mobile-search').value='';hiddenColumns.clear();sort={key:'time',direction:-1};$('#page-size').value='20';$('#product-query').placeholder='请输入商品ID';page=1;save();closeModal();toast(empty?'模拟申请已清空，可从小程序发起':'已恢复示例数据');};}
+function resetDemo(empty){openModal(empty?'清空模拟申请':'恢复初始示例',`<p class="handle-explain">${empty?'清空本需求的全部模拟申请，从空列表验证提交。':'恢复7个商品、9条申请，包含全码、具体规格、混合申请与0订单场景。'}仅影响当前浏览器本需求的数据。</p>`,cancel+'<button class="button primary" id="confirm-reset">确定</button>');$('#confirm-reset').onclick=()=>{state=seed();if(empty)state.requests=[];$('#web-filter-form').reset();webPage=1;filters={};activeIp='';$('#ip-search').value='';selected.clear();$('#filter-form').reset();$('#filter-error').hidden=true;$('#mobile-search').value='';hiddenColumns.clear();sort={key:'time',direction:-1};$('#page-size').value='20';$('#product-query').placeholder='请输入商品ID';page=1;save();closeModal();toast(empty?'模拟申请已清空，可从小程序发起':'已恢复示例数据');};}
 $('#reset-demo').onclick=()=>resetDemo(false);$('#clear-demo').onclick=()=>resetDemo(true);
 $('#close-drawer').onclick=closeRequestDrawer;$('#close-drawer-bottom').onclick=closeRequestDrawer;$('#request-drawer').onclick=e=>{if(e.target===$('#request-drawer'))closeRequestDrawer();};
 $('#close-modal').onclick=closeModal;$('#modal').onclick=e=>{if(e.target===$('#modal')||e.target.closest('[data-close]'))closeModal();};
 document.addEventListener('change',e=>{const el=e.target.closest('[data-select-row]');if(!el)return;const row=filtered().find(p=>p.id===el.dataset.selectRow);if(row)for(const r of row.requests)el.checked?selected.add(r.id):selected.delete(r.id);renderAdmin();});
 document.addEventListener('click',async e=>{
  const req=e.target.closest('[data-request]'),detail=e.target.closest('[data-applications]'),spec=e.target.closest('[data-spec]'),copy=e.target.closest('[data-copy]'),baseline=e.target.closest('[data-baseline]'),handle=e.target.closest('[data-handle]'),ip=e.target.closest('[data-ip-filter]'),trend=e.target.closest('[data-trend]');
- if(req)request(req.dataset.request);if(detail)openRequestDrawer(detail.dataset.applications);if(trend)openTrend(trend.dataset.trend);
+ if(req)request(req.dataset.request,req.dataset.surface);if(detail)openRequestDrawer(detail.dataset.applications);if(trend)openTrend(trend.dataset.trend);
  if(handle){const row=filtered().find(p=>p.id===handle.dataset.handle);if(row)handleRequests([row]);}
  if(ip){const previous=activeIp;activeIp=ip.dataset.ipFilter;if(!query())activeIp=previous;}
  if(spec){const p=pById(spec.dataset.spec);openModal('商品规格',productSummary(p)+'<p class="handle-explain">'+p.specs.map(esc).join('<br>')+'</p><p class="helper">规格为模拟示意，总库存不表示每个规格均有库存。</p>','<button class="button primary" data-close>关闭</button>');}
