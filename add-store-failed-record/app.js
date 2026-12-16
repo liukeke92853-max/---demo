@@ -76,6 +76,7 @@ for(const row of RAW){const key=JSON.stringify([row.ip,row.pid]);if(!LISTED_AT.h
 function listedAt(row){return LISTED_AT.get(JSON.stringify([row.ip,row.pid]))||''}
 let drawerFilters={start:'',end:''};
 const drawerSelected=new Set();
+const summarySelected=new Set();
 function detailKey(row){return JSON.stringify([applied.day,row.ip,row.uid,row.pid])}
 function drawerRows(){const g=groups().find(x=>x.id===activeIp);return (g?.list||[]).filter(x=>{const t=listedAt(x.latest);return (!drawerFilters.start&&!drawerFilters.end)||!!t&&(!drawerFilters.start||t>=drawerFilters.start+' 00:00:00')&&(!drawerFilters.end||t<=drawerFilters.end+' 23:59:59')})}
 function resetDrawer(){drawerFilters={start:'',end:''};drawerSelected.clear();detailPage=1;$('#listed-start').value='';$('#listed-end').value='';$('#drawer-filter-error').textContent=''}
@@ -123,10 +124,14 @@ function pager(el,page,total,onPage){
 }
 function render(){
  const gs=groups();
+ const available=new Set(gs.map(g=>g.id));for(const id of summarySelected)if(!available.has(id))summarySelected.delete(id);
  summaryPage=Math.max(1,Math.min(summaryPage,Math.ceil(gs.length/PAGE)||1));
- $('#summary').innerHTML=gs.slice((summaryPage-1)*PAGE,summaryPage*PAGE).map(g=>`<tr><td><div class="ip-cell"><span class="ip-icon" style="background:${g.color};color:${g.ink}">${esc(g.name.slice(0,1))}</span><div style="min-width:0"><div class="name" title="${esc(g.name)}">${esc(g.name)}</div><div class="muted">UID ${g.uid}</div></div></div></td><td class="number">${g.accounts}</td><td class="number">${g.list.length}</td><td>${g.last}</td><td><div class="actions"><button class="link" data-detail="${g.id}">查看明细<em class="mark">${需求规则.标识.明细}</em></button><button class="link" data-export="${g.id}">导出<em class="mark">${需求规则.标识.导出}</em></button></div></td></tr>`).join('')||'<tr><td colspan="5" class="empty">暂无符合筛选条件的失败记录</td></tr>';
+ $('#summary').innerHTML=gs.slice((summaryPage-1)*PAGE,summaryPage*PAGE).map(g=>`<tr><td class="selection-cell"><input type="checkbox" data-select-ip="${g.id}" aria-label="勾选${esc(g.name)}" ${summarySelected.has(g.id)?'checked':''}></td><td><div class="ip-cell"><span class="ip-icon" style="background:${g.color};color:${g.ink}">${esc(g.name.slice(0,1))}</span><div style="min-width:0"><div class="name" title="${esc(g.name)}">${esc(g.name)}</div><div class="muted">UID ${g.uid}</div></div></div></td><td class="number">${g.accounts}</td><td class="number">${g.list.length}</td><td>${g.last}</td><td><div class="actions"><button class="link" data-detail="${g.id}">查看明细<em class="mark">${需求规则.标识.明细}</em></button><button class="link" data-export="${g.id}">导出<em class="mark">${需求规则.标识.导出}</em></button></div></td></tr>`).join('')||'<tr><td colspan="6" class="empty">暂无符合筛选条件的失败记录</td></tr>';
  $('#total').textContent=`共 ${gs.length} 个IP`;
  $('#export-all').disabled=!gs.length;
+ const n=summarySelected.size;$('#summary-selected-count').textContent=n;$('#summary-selection').hidden=!n;$('#summary-list-title').hidden=!!n;
+ const pageRows=gs.slice((summaryPage-1)*PAGE,summaryPage*PAGE),header=$('#summary-select-all');header.disabled=!pageRows.length;header.checked=!!pageRows.length&&pageRows.every(g=>summarySelected.has(g.id));header.indeterminate=pageRows.some(g=>summarySelected.has(g.id))&&!header.checked;
+ document.querySelectorAll('[data-select-ip]').forEach(b=>b.onchange=()=>{b.checked?summarySelected.add(b.dataset.selectIp):summarySelected.delete(b.dataset.selectIp);render()});
  pager($('#summary-pager'),summaryPage,gs.length,p=>{summaryPage=p;render()});
  document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>openDrawer(b.dataset.detail,b));
  document.querySelectorAll('[data-export]').forEach(b=>b.onclick=()=>exportOne(b.dataset.export));
@@ -153,8 +158,7 @@ function renderDrawer(){
  const list=rows.slice((detailPage-1)*PAGE,detailPage*PAGE);
  $('#details').innerHTML=list.map(x=>{const r=x.latest;return `<tr><td class="selection-cell"><input type="checkbox" data-select-detail="${r.key}" aria-label="勾选${esc(r.name)}的${esc(r.product)}" ${drawerSelected.has(detailKey(r))?'checked':''}></td><td>${esc(r.name)}</td><td class="id">${r.uid}</td><td><div class="product"><span class="product-icon">♧</span><div><div class="name">${esc(r.product)}</div><div class="id">${r.pid}</div></div></div></td><td>${esc(r.shop)}</td><td>${listedAt(r)||'—'}</td><td>${esc(r.reason)}</td><td>${statusParts(x)}</td><td>${r.time}</td></tr>`}).join('')||'<tr><td colspan="9" class="empty">暂无记录</td></tr>';
  $('#detail-total').textContent=`共 ${rows.length} 条（单日指定作者失败组合去重）`;
- $('#export-ip').disabled=!rows.length;
- const n=drawerSelected.size;$('#drawer-selected-count').textContent=n;$('#drawer-selection').hidden=!n;$('#drawer-list-title').hidden=!!n;$('#export-ip').hidden=!!n;
+ const n=drawerSelected.size;$('#drawer-selected-count').textContent=n;$('#drawer-selection').hidden=!n;$('#drawer-list-title').hidden=!!n;
  const header=$('#drawer-select-all');header.disabled=!list.length;header.checked=!!list.length&&list.every(x=>drawerSelected.has(detailKey(x.latest)));header.indeterminate=list.some(x=>drawerSelected.has(detailKey(x.latest)))&&!header.checked;
  document.querySelectorAll('[data-select-detail]').forEach(b=>b.onchange=()=>{const x=list.find(x=>String(x.latest.key)===b.dataset.selectDetail);if(x){b.checked?drawerSelected.add(detailKey(x.latest)):drawerSelected.delete(detailKey(x.latest));renderDrawer()}});
  pager($('#detail-pager'),detailPage,rows.length,p=>{detailPage=p;renderDrawer();$('.drawer-body').scrollTop=0});
@@ -176,7 +180,7 @@ document.addEventListener('keydown',e=>{
 function query(){
  const day=$('#day').value;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){$('#filter-error').textContent='请选择一个统计日期';return false}
- $('#filter-error').textContent='';applied={day,ip:$('#ip').value.trim(),koc:$('#koc').value.trim()};summaryPage=1;render();return true;
+ $('#filter-error').textContent='';applied={day,ip:$('#ip').value.trim(),koc:$('#koc').value.trim()};summaryPage=1;summarySelected.clear();render();return true;
 }
 $('#filters').addEventListener('submit',e=>{e.preventDefault();query()});
 $('#reset').onclick=()=>{$('#day').value=DEMO_DAY;$('#ip').value='';$('#koc').value='';query()};
@@ -218,22 +222,25 @@ function zipFiles(files){
  const [end,v]=header(22);v.setUint32(0,0x06054b50,true);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,centralSize,true);v.setUint32(16,offset,true);
  return new Blob([...parts,...central,end],{type:'application/zip'});
 }
-$('#export-all').onclick=()=>{
- const b=$('#export-all');b.disabled=true;
- try{const seen=new Map(),gs=groups();if(!gs.length)return;
+function exportGroups(selectedOnly){
+ const b=selectedOnly?$('#summary-export-selected'):$('#export-all');b.disabled=true;
+ try{const seen=new Map(),gs=groups().filter(g=>!selectedOnly||summarySelected.has(g.id));if(!gs.length)return;
   const files=gs.map(g=>{const original=fileName(g),n=(seen.get(original)||0)+1;seen.set(original,n);return {name:n===1?original:original.replace('.xlsx',`（${n}）.xlsx`),data:workbook(g)}});
   download(zipFiles(files),`UID失败记录_${applied.day}.zip`,'application/zip');markExported(gs);toast(`已下载 ${gs.length} 个IP的独立Excel清单`);
- }catch(e){toast('批量导出失败：'+e.message+'，请重试')}finally{b.disabled=!groups().length}
-};
-function exportDrawer(selectedOnly){
+ }catch(e){toast('批量导出失败：'+e.message+'，请重试')}finally{b.disabled=false}
+}
+$('#export-all').onclick=()=>exportGroups(false);
+$('#summary-export-selected').onclick=()=>exportGroups(true);
+$('#summary-clear').onclick=()=>{summarySelected.clear();render()};
+$('#summary-select-all').onchange=e=>{for(const g of groups().slice((summaryPage-1)*PAGE,summaryPage*PAGE)){e.target.checked?summarySelected.add(g.id):summarySelected.delete(g.id)}render()};
+function exportDrawer(){
  try{const g=groups().find(x=>x.id===activeIp);if(!g)return;
- const list=drawerRows().filter(x=>!selectedOnly||drawerSelected.has(detailKey(x.latest)));if(!list.length){toast('请先勾选要导出的记录');return}
- const scope={...g,list,raw:list.flatMap(x=>x.raw),accounts:new Set(list.map(x=>x.latest.uid)).size,exportScope:selectedOnly?'抽屉勾选记录':'抽屉筛选全部结果'};
+ const list=drawerRows().filter(x=>drawerSelected.has(detailKey(x.latest)));if(!list.length){toast('请先勾选要导出的记录');return}
+ const scope={...g,list,raw:list.flatMap(x=>x.raw),accounts:new Set(list.map(x=>x.latest.uid)).size,exportScope:'抽屉勾选记录'};
  download(workbook(scope),fileName(scope),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');markExported([scope]);toast('已下载 '+list.length+' 条失败记录');
  }catch(e){toast('导出失败：'+e.message+'，请重试')}
 }
-$('#export-ip').onclick=()=>exportDrawer(false);
-$('#drawer-export-selected').onclick=()=>exportDrawer(true);
+$('#drawer-export-selected').onclick=()=>exportDrawer();
 $('#drawer-select-all').onchange=e=>{for(const x of drawerRows().slice((detailPage-1)*PAGE,detailPage*PAGE)){e.target.checked?drawerSelected.add(detailKey(x.latest)):drawerSelected.delete(detailKey(x.latest))}renderDrawer()};
 $('#drawer-clear').onclick=()=>{drawerSelected.clear();renderDrawer()};
 $('#drawer-filters').onsubmit=e=>{e.preventDefault();const start=$('#listed-start').value,end=$('#listed-end').value;
